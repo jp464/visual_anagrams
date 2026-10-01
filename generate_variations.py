@@ -8,7 +8,7 @@ import torchvision.transforms.functional as TF
 
 from visual_anagrams.views import get_views
 from visual_anagrams.samplers import sample_stage_1, sample_stage_2
-from visual_anagrams.utils import add_args, save_illusion, save_metadata, load_illusion
+from visual_anagrams.utils import add_args, save_illusion, save_metadata, load_illusion, load_mask
 
 
 
@@ -29,7 +29,18 @@ parser.add_argument("--init_image_2", type=str, default=None,
                          'If omitted, stage 2 runs normally.')
 parser.add_argument("--strength_2", type=float, default=1.0,
                     help='Stage-2 SDEdit strength in [0,1]. Lower = closer to the reference.')
+parser.add_argument("--mask_1", type=str, default=None,
+                    help='Stage-1 mask image (auto-resized to 64; white=regenerate, black=keep). '
+                         'Requires --init_image_1. Only pixels under the white region are '
+                         'actually free to change; the rest are held to the reference image.')
+parser.add_argument("--mask_2", type=str, default=None,
+                    help='Stage-2 mask image (auto-resized to 256; white=regenerate, black=keep). '
+                         'Requires --init_image_2.')
 args = parser.parse_args()
+if args.mask_1 is not None and args.init_image_1 is None:
+    parser.error('--mask_1 requires --init_image_1')
+if args.mask_2 is not None and args.init_image_2 is None:
+    parser.error('--mask_2 requires --init_image_2')
 
 # Do admin stuff
 save_dir = Path(args.save_dir) / args.name
@@ -97,6 +108,8 @@ for i in range(args.num_samples):
     else:
         init_image_1 = load_illusion(args.init_image_1, 64, args.device) \
             if args.init_image_1 is not None else None
+        mask_1 = load_mask(args.mask_1, 64, args.device) \
+            if args.mask_1 is not None else None
         image = sample_stage_1(stage_1,
                                prompt_embeds,
                                negative_prompt_embeds,
@@ -107,12 +120,15 @@ for i in range(args.num_samples):
                                reduction=args.reduction,
                                init_image=init_image_1,
                                strength=args.strength_1,
+                               mask=mask_1,
                                generator=generator)
     save_illusion(image, views, sample_dir)
 
     # Sample 256x256 image, by upsampling 64x64 image
     init_image_2 = load_illusion(args.init_image_2, 256, args.device) \
         if args.init_image_2 is not None else None
+    mask_2 = load_mask(args.mask_2, 256, args.device) \
+        if args.mask_2 is not None else None
     image = sample_stage_2(stage_2,
                            image,
                            prompt_embeds,
@@ -125,6 +141,7 @@ for i in range(args.num_samples):
                            noise_level=args.noise_level,
                            init_image=init_image_2,
                            strength=args.strength_2,
+                           mask=mask_2,
                            generator=generator)
     save_illusion(image, views, sample_dir)
 
