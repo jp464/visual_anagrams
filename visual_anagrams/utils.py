@@ -52,6 +52,30 @@ def load_illusion(path, size, device, dtype=torch.float16):
     im = TF.resize(im, (size, size), antialias=True)    # illusions are square
     return im[None].to(device=device, dtype=dtype)      # (1,3,size,size)
 
+def load_mask(path, size, device, dtype=torch.float16, threshold=0.5):
+    '''
+    Load a hand-drawn mask from disk (e.g. painted in an external image
+    editor over a copy of a prior `sample_64.png` / `sample_256.png`).
+
+    Convention: white/bright pixels -> 1 (regenerate this pixel), black/dark
+    pixels -> 0 (keep the reference image's pixel as-is). Anything in
+    between gets thresholded.
+
+    path (str) :
+        Path to a mask image (any size; auto-resized to `size`).
+
+    size (int) :
+        Spatial size to resize to (must match the reference image's size,
+        e.g. 64 for stage 1, 256 for stage 2).
+
+    Returns a tensor of shape (1,1,size,size), with values in {0.,1.}, on `device`.
+    '''
+    im = Image.open(path).convert('L')                       # (H,W) grayscale
+    im = TF.to_tensor(im)                                     # (1,H,W) in [0,1]
+    im = TF.resize(im, (size, size), antialias=True)          # masks are square
+    mask = (im > threshold).to(dtype)
+    return mask[None].to(device=device, dtype=dtype)           # (1,1,size,size)
+
 def save_illusion(image, views, sample_dir):
     '''
     Saves the illusion (`image`), as well as all views of the illusion

@@ -17,6 +17,7 @@ def sample_stage_1(model,
                    reduction='mean',
                    init_image=None,
                    strength=1.0,
+                   mask=None,
                    generator=None):
 
     # Params
@@ -29,6 +30,8 @@ def sample_stage_1(model,
     num_prompts = prompt_embeds.shape[0]
     assert num_prompts == len(views), \
         "Number of prompts must match number of views!"
+    assert mask is None or init_image is not None, \
+        "`mask` requires `init_image` (need a reference image for the masked-out pixels)"
 
     # For CFG
     prompt_embeds = torch.cat([negative_prompt_embeds, prompt_embeds])
@@ -149,6 +152,18 @@ def sample_stage_1(model,
             noise_pred, t, noisy_images, generator=generator, return_dict=False
         )[0]
 
+        # If given a mask, freeze pixels outside it to a properly re-noised
+        # version of the reference image at the new timestep (RePaint-style),
+        # so only the masked-in region is actually free to change.
+        if mask is not None:
+            if i + 1 < len(timesteps):
+                known_noise = randn_tensor(init_image.shape, generator=generator,
+                                            device=device, dtype=init_image.dtype)
+                known_noisy = model.scheduler.add_noise(init_image, known_noise, timesteps[i + 1])
+            else:
+                known_noisy = init_image
+            noisy_images = mask * noisy_images + (1 - mask) * known_noisy
+
     # Return denoised images
     return noisy_images
 
@@ -171,6 +186,7 @@ def sample_stage_2(model,
                    noise_level=50,
                    init_image=None,
                    strength=1.0,
+                   mask=None,
                    generator=None):
 
     # Params
@@ -180,6 +196,8 @@ def sample_stage_2(model,
     width = model.unet.config.sample_size
     device = model.device
     num_images_per_prompt = 1
+    assert mask is None or init_image is not None, \
+        "`mask` requires `init_image` (need a reference image for the masked-out pixels)"
 
     # For CFG
     prompt_embeds = torch.cat([negative_prompt_embeds, prompt_embeds])
@@ -313,6 +331,18 @@ def sample_stage_2(model,
         noisy_images = model.scheduler.step(
             noise_pred, t, noisy_images, generator=generator, return_dict=False
         )[0]
+
+        # If given a mask, freeze pixels outside it to a properly re-noised
+        # version of the reference image at the new timestep (RePaint-style),
+        # so only the masked-in region is actually free to change.
+        if mask is not None:
+            if i + 1 < len(timesteps):
+                known_noise = randn_tensor(init_image.shape, generator=generator,
+                                            device=device, dtype=init_image.dtype)
+                known_noisy = model.scheduler.add_noise(init_image, known_noise, timesteps[i + 1])
+            else:
+                known_noisy = init_image
+            noisy_images = mask * noisy_images + (1 - mask) * known_noisy
 
     # Return denoised images
     return noisy_images
